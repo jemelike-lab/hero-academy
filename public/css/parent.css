@@ -74,6 +74,20 @@
 .parent-gate-btn:active { transform: translateY(0); }
 .parent-gate-btn-emoji { font-size: 20px; line-height: 1; }
 
+/* 1 Dec 2026: parent PIN form */
+.parent-pin-form { display: flex; flex-direction: column; gap: 10px; margin-top: 16px; }
+.parent-pin-input {
+  font-size: 22px;
+  letter-spacing: 0.3em;
+  text-align: center;
+  padding: 12px 14px;
+  min-height: 52px;
+  border: 1px solid #cbd5e1;
+  border-radius: 12px;
+}
+.parent-pin-btn { color: #fff; min-height: 48px; }
+.parent-pin-msg { font-size: 14px; font-weight: 700; color: #b45309; margin: 12px 0 0; }
+
 /* ===========================================================================
    Layout
    ========================================================================= */

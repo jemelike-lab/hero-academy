@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'hero-academy-v315';
+const CACHE_VERSION = 'hero-academy-v320';
 const CORE = [
   "./", "./number-lab.html", "./cauldron-cafe.html",
   "./word-tower.html",

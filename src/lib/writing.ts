@@ -1,5 +1,6 @@
 // v315 Writing Time client: dictation + Friday spelling test.
 import { CHILD_ID } from './child';
+import { ParentPinError, clearParentPin, getParentPin } from './parentPin';
 
 export type WritingKind = 'dictation' | 'spelling';
 export interface DictationItem { index: number; text: string }
@@ -37,10 +38,17 @@ async function json<T>(r: Response): Promise<T> {
   if (!r.ok) {
     let detail = '';
     try { detail = (await r.json())?.error || ''; } catch { /* noop */ }
+    // Parent review calls: a refused PIN sends the parent back to the PIN screen.
+    if (r.status === 401 || detail === 'parent_pin_not_set') {
+      if (r.status === 401) clearParentPin();
+      throw new ParentPinError(detail || 'parent_pin_required');
+    }
     throw new Error(`writing → ${r.status}${detail ? ` ${detail}` : ''}`);
   }
   return r.json() as Promise<T>;
 }
+
+const pinHeader = (): Record<string, string> => ({ 'x-parent-pin': getParentPin() });
 
 export async function fetchWritingSet(kind: WritingKind, date: string): Promise<{ set: WritingSet; done: number[] }> {
   return json(await fetch(`${BASE}?action=set&kind=${kind}&date=${date}&child_id=${CHILD}`, { cache: 'no-store' }));
@@ -53,18 +61,18 @@ export async function saveWritingAttempt(a: { set_id: string; item_index: number
 }
 
 export async function fetchWritingDays(limit = 30): Promise<WritingDaySummary[]> {
-  const d = await json<{ days: WritingDaySummary[] }>(await fetch(`${BASE}?action=days&limit=${limit}&child_id=${CHILD}`, { cache: 'no-store' }));
+  const d = await json<{ days: WritingDaySummary[] }>(await fetch(`${BASE}?action=days&limit=${limit}&child_id=${CHILD}`, { cache: 'no-store', headers: pinHeader() }));
   return d.days || [];
 }
 
 export async function fetchWritingDay(date: string): Promise<WritingDaySet[]> {
-  const d = await json<{ sets: WritingDaySet[] }>(await fetch(`${BASE}?action=day&date=${date}&child_id=${CHILD}`, { cache: 'no-store' }));
+  const d = await json<{ sets: WritingDaySet[] }>(await fetch(`${BASE}?action=day&date=${date}&child_id=${CHILD}`, { cache: 'no-store', headers: pinHeader() }));
   return d.sets || [];
 }
 
 export async function markWriting(attemptId: string, patch: { mark?: 'right' | 'wrong' | null; note?: string | null; by?: string }) {
   return json<{ ok: boolean }>(await fetch(`${BASE}?action=mark`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ attempt_id: attemptId, ...patch }),
+    method: 'POST', headers: { 'Content-Type': 'application/json', ...pinHeader() }, body: JSON.stringify({ attempt_id: attemptId, ...patch }),
   }));
 }
 

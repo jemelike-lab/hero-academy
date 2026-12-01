@@ -17,12 +17,14 @@
  *   GET  ?action=day&date=YYYY-MM-DD
  *        → { date, sets: [{ …set, attempts: [{ id, item_index, prompt_text, spoken_text, drawing_png, replays, submitted_at, parent_mark, parent_note, marked_by }] }] }
  *   POST ?action=mark { attempt_id, mark: 'right'|'wrong'|null, note?, by? }
+ *   days, day and mark need the parent PIN in an x-parent-pin header (api/_lib/parent-pin.js).
  *        → { ok }   mark only on spelling attempts; a note on either.
  */
 import {
   addDays, collectWeekWords, fallbackDictation, fallbackSpellingSentence, fridayOf,
   haikuDictation, haikuSpellingSentences, pickSpellingWords, weekStartOf,
 } from '../_lib/week-words.js';
+import { parentPinError } from '../_lib/parent-pin.js';
 
 const DEFAULT_CHILD = '2e0e51c5-f120-4152-8aa1-041eeecc8165';
 const DICTATION_COUNT = 5;
@@ -106,6 +108,12 @@ export default async function handler(req, res) {
   if (!e.url || !e.key) return res.status(500).json({ error: 'not_configured' });
   const action = String(req.query?.action || '');
   const childId = UUID_RE.test(String(req.query?.child_id || '')) ? String(req.query.child_id) : (process.env.PRIMARY_CHILD_ID || DEFAULT_CHILD);
+  // 1 Dec 2026 security sweep: the parent review (days, day, mark) shows Nigel's handwriting and sets
+  // spelling scores, so it needs the parent PIN. Class Time's own set/attempt calls stay open.
+  if (action === 'days' || action === 'day' || action === 'mark') {
+    const denied = await parentPinError(req);
+    if (denied) return res.status(denied.status).json({ error: denied.error });
+  }
 
   try {
     if (action === 'set' && req.method === 'GET') {

@@ -6,8 +6,11 @@
  *   parent.html#josh    -> "Hi, Josh!"
  *   anything else       -> gate screen ("Ask Josh for the link")
  *
- * Reads via the ha_parent_dashboard RPC; writes via ha_create_directive /
- * ha_deactivate_directive. Anon role has EXECUTE; tables stay locked.
+ * Reads and writes through /api/parent/directives, which checks the parent PIN
+ * and calls ha_parent_dashboard / ha_create_directive / ha_deactivate_directive
+ * with the server key. (1 Dec 2026 security sweep: those functions used to accept
+ * anyone with the public key, and the #josh / #bianca hash was the only gate.)
+ * The hash still picks whose name shows; the PIN is what the server checks.
  */
 (function () {
   'use strict';
@@ -102,9 +105,8 @@
   // -------------------------------------------------------------------------
   // Config
   // -------------------------------------------------------------------------
-  var SUPABASE_URL = 'https://yofqeuguxgujgqnaejmw.supabase.co';
-  var SB_KEY       = 'sb_publishable_Cigt6z_S1YTSvChOi5E7tA_t1H_nNRI';
-  var NIGEL_ID     = '2e0e51c5-f120-4152-8aa1-041eeecc8165';
+  var PARENT_API = '/api/parent/directives';
+  var PIN_KEY    = 'ha_parent_pin';   // same key as src/lib/parentPin.ts
 
   // Whitelist of valid parent hashes.
   var PARENTS = {
@@ -176,24 +178,46 @@
   // -------------------------------------------------------------------------
   // RPC client
   // -------------------------------------------------------------------------
-  function rpc(fn, body) {
-    return fetch(SUPABASE_URL + '/rest/v1/rpc/' + fn, {
+  function getPin() { try { return localStorage.getItem(PIN_KEY) || ''; } catch (e) { return ''; } }
+  function setPin(v) { try { localStorage.setItem(PIN_KEY, v); } catch (e) { /* noop */ } }
+  function clearPin() { try { localStorage.removeItem(PIN_KEY); } catch (e) { /* noop */ } }
+
+  // Every call carries the parent PIN; the server refuses without it.
+  function api(action, body) {
+    var payload = Object.assign({ action: action }, body || {});
+    return fetch(PARENT_API, {
       method: 'POST',
-      headers: {
-        apikey: SB_KEY,
-        Authorization: 'Bearer ' + SB_KEY,
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-      },
-      body: JSON.stringify(body || {}),
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'x-parent-pin': getPin() },
+      body: JSON.stringify(payload),
     }).then(function (r) {
-      if (!r.ok) {
-        return r.text().then(function (t) {
-          throw new Error('RPC ' + fn + ' ' + r.status + ': ' + (t || r.statusText));
-        });
-      }
-      return r.status === 204 ? null : r.json();
+      return r.json().catch(function () { return {}; }).then(function (j) {
+        if (r.status === 401 || (j && j.error === 'parent_pin_not_set')) {
+          if (r.status === 401) clearPin();
+          var pe = new Error((j && j.error) || 'parent_pin_required');
+          pe.pin = true; pe.code = (j && j.error) || 'parent_pin_required';
+          throw pe;
+        }
+        if (!r.ok) throw new Error((j && j.error ? j.error + (j.detail ? ': ' + j.detail : '') : 'HTTP ' + r.status));
+        return j;
+      });
     });
+  }
+
+  var PIN_MESSAGES = {
+    parent_pin_wrong: 'That PIN didn\u2019t work. Try again.',
+    parent_pin_not_set: 'The parent PIN isn\u2019t set up yet. Ask Josh.',
+  };
+
+  function showPinGate(code) {
+    $('#dashBlock').hidden = true;
+    $('#pinBlock').hidden = false;
+    var msg = $('#pinMsg');
+    var text = code ? (PIN_MESSAGES[code] || '') : '';
+    msg.textContent = text;
+    msg.hidden = !text;
+    var inp = $('#pinInput');
+    inp.value = '';
+    try { inp.focus(); } catch (e) { /* noop */ }
   }
 
   // -------------------------------------------------------------------------
@@ -739,28 +763,29 @@
     }
     btn.disabled = true;
     btn.textContent = 'Sending…';
-    rpc('ha_create_directive', {
-      p_child_id: NIGEL_ID,
-      p_directive_type: type,
-      p_payload: payload,
-      p_created_by: state.parent.token,
+    api('create', {
+      type: type,
+      payload: payload,
+      by: state.parent.token,
     }).then(function () {
       btn.disabled = false;
       btn.textContent = 'Send';
       closeComposer();
       loadDashboard();
     }).catch(function (e) {
-      errEl.textContent = e.message || String(e);
-      errEl.hidden = false;
       btn.disabled = false;
       btn.textContent = 'Send';
+      if (e && e.pin) { closeComposer(); showPinGate(e.code); return; }
+      errEl.textContent = e.message || String(e);
+      errEl.hidden = false;
     });
   }
 
   function deactivateDirective(id) {
-    rpc('ha_deactivate_directive', { p_directive_id: id })
+    api('deactivate', { id: id })
       .then(loadDashboard)
       .catch(function (e) {
+        if (e && e.pin) { showPinGate(e.code); return; }
         alert('Could not remove the note: ' + (e.message || e));
       });
   }
@@ -771,12 +796,12 @@
   var state = { parent: null, dash: null };
 
   function loadDashboard() {
-    dbg('loadDashboard() — calling ha_parent_dashboard RPC');
+    dbg('loadDashboard() — calling /api/parent/directives (dashboard)');
     $('#loadingBlock').hidden = false;
     $('#errorBlock').hidden = true;
     $('#contentBlock').hidden = true;
     var t0 = Date.now();
-    rpc('ha_parent_dashboard', { p_child_id: NIGEL_ID })
+    api('dashboard')
       .then(function (dash) {
         var dt = Date.now() - t0;
         dbg('RPC OK in ' + dt + 'ms — ' + (dash && dash.missions ? dash.missions.length : 0) + ' missions, ' + (dash && dash.quests ? dash.quests.length : 0) + ' quests', { ok: true });
@@ -795,6 +820,7 @@
         var dt = Date.now() - t0;
         dbg('RPC FAILED after ' + dt + 'ms: ' + (e && e.message ? e.message : String(e)), { error: true });
         $('#loadingBlock').hidden = true;
+        if (e && e.pin) { showPinGate(e.code); return; }
         $('#errorBlock').hidden = false;
         $('#errorDetail').textContent = e.message || String(e);
       });
@@ -854,6 +880,17 @@
     $('#composerSubmit').addEventListener('click', submitComposer);
     $('#retryBtn').addEventListener('click', loadDashboard);
 
+    // Parent PIN form (shown when this device has no PIN yet, or the server refused it).
+    $('#pinForm').addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      var v = ($('#pinInput').value || '').trim();
+      if (!v) return;
+      setPin(v);
+      $('#pinBlock').hidden = true;
+      $('#dashBlock').hidden = false;
+      loadDashboard();
+    });
+
     // React to hash change (e.g., Bianca pastes #josh after #bianca).
     window.addEventListener('hashchange', function () {
       var p = readParent();
@@ -862,6 +899,7 @@
       $('#parentName').textContent = p.display;
     });
 
+    if (!getPin()) { showPinGate(''); return; }
     loadDashboard();
   }
 
