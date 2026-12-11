@@ -18,3 +18,8 @@ updates:
         applies-to: version-updates
         update-types: ["minor", "patch"]
         patterns: ["*"]
+      # Major upgrades arrive together in one PR for review instead of one PR each.
+      major-upgrades:
+        applies-to: version-updates
+        update-types: ["major"]
+        patterns: ["*"]
