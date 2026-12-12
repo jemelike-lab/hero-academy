@@ -1,7 +1,15 @@
 /**
  * Hero Academy — Monday "Week Ahead" curriculum email cron.
  *
- * Schedule (vercel.json):  0 11 * * 1   (Monday 11:00 UTC = 6am EST / 7am EDT)
+ * Schedule (vercel.json), two runs since Dec 2026:
+ *   0 22 * * 0  ?skip_send=1   Sunday 5pm EST: generate + cache the whole week
+ *                              (the slow part), send nothing.
+ *   0 11 * * 1  ?cached=1      Monday 6am EST: render from that cache and send.
+ *                              Only cache misses are generated, so this run is
+ *                              quick. The single Monday run used to generate
+ *                              all 20 courses and hit the 300 s limit before
+ *                              it reached the Zapier send (no email after
+ *                              Nov 16, 2026; timed out Dec 7).
  *
  * Purpose (inverse of saturday-email):
  *   The Saturday email looks BACKWARD at what Nigel did. This one looks
