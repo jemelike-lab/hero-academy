@@ -6,7 +6,11 @@
       "schedule": "0 12 * * 6"
     },
     {
-      "path": "/api/cron/weekly-curriculum",
+      "path": "/api/cron/weekly-curriculum?skip_send=1",
+      "schedule": "0 22 * * 0"
+    },
+    {
+      "path": "/api/cron/weekly-curriculum?cached=1",
       "schedule": "0 11 * * 1"
     },
     {
