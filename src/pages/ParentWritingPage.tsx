@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from 'react';
 import clsx from 'clsx';
 import { fetchWritingDay, fetchWritingDays, markWriting, type SpellingItem, type WritingAttempt, type WritingDaySet, type WritingDaySummary } from '@/lib/writing';
 import { KID_NAME } from '@/lib/child';
+import { ParentPinError, getParentPin, setParentPin } from '@/lib/parentPin';
 
 const PARENTS: Record<string, string> = { josh: 'Josh', bianca: 'Bianca' };
 
@@ -23,25 +24,56 @@ function niceTime(ts: string) {
   return new Date(ts).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 }
 
+const PIN_MESSAGES: Record<string, string> = {
+  parent_pin_wrong: 'That PIN didn’t work. Try again.',
+  parent_pin_not_set: 'The parent PIN isn’t set up yet. Ask Josh.',
+};
+
 export default function ParentWritingPage() {
   const [who, setWho] = useState<string | null>(whoFromUrl);
+  // 1 Dec 2026 security sweep: the server needs the parent PIN for this page.
+  const [pin, setPin] = useState<string>(getParentPin);
+  const [pinDraft, setPinDraft] = useState('');
+  const [pinMsg, setPinMsg] = useState('');
   const [days, setDays] = useState<WritingDaySummary[] | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [sets, setSets] = useState<WritingDaySet[] | null>(null);
   const [error, setError] = useState('');
 
+  const onLoadError = (e: unknown) => {
+    if (e instanceof ParentPinError) { setPin(''); setDays(null); setSets(null); setPinMsg(PIN_MESSAGES[e.code] || 'Enter the parent PIN.'); return; }
+    setError(e instanceof Error ? e.message : 'Could not load.');
+  };
+
   const [daysTick, setDaysTick] = useState(0);
   useEffect(() => {
-    if (!who) return;
+    if (!who || !pin) return;
     fetchWritingDays(60).then((d) => { setDays(d); setSelected((cur) => cur || d[0]?.set_date || null); })
-      .catch((e) => setError(e instanceof Error ? e.message : 'Could not load.'));
-  }, [who, daysTick]);
+      .catch(onLoadError);
+  }, [who, pin, daysTick]);
 
   useEffect(() => {
-    if (!selected) return;
+    if (!selected || !pin) return;
     setSets(null);
-    fetchWritingDay(selected).then(setSets).catch((e) => setError(e instanceof Error ? e.message : 'Could not load.'));
-  }, [selected]);
+    fetchWritingDay(selected).then(setSets).catch(onLoadError);
+  }, [selected, pin]);
+
+  if (who && !pin) {
+    return (
+      <div className="min-h-full flex items-center justify-center p-6">
+        <form className="bg-card rounded-xl3 shadow-card p-8 max-w-md w-full text-center"
+          onSubmit={(e) => { e.preventDefault(); const v = pinDraft.trim(); if (!v) return; setParentPin(v); setPinMsg(''); setPinDraft(''); setPin(v); }}>
+          <h1 className="font-display font-semibold text-[26px]">Writing review</h1>
+          <p className="text-muted font-semibold mt-1">Hi, {PARENTS[who]}. Enter the parent PIN.</p>
+          <input type="password" inputMode="numeric" autoComplete="current-password" value={pinDraft} onChange={(e) => setPinDraft(e.target.value)}
+            aria-label="Parent PIN" className="mt-5 w-full rounded-2xl border-2 border-line px-4 py-4 text-center text-[24px] tracking-[0.3em] font-bold" />
+          {pinMsg && <p className="mt-3 text-amber font-bold">{pinMsg}</p>}
+          <button type="submit" className="tap mt-5 w-full rounded-2xl bg-teal text-white font-display font-semibold text-[20px] py-4">Open</button>
+          <p className="text-[12px] font-bold text-muted mt-5">This device remembers the PIN until it stops working.</p>
+        </form>
+      </div>
+    );
+  }
 
   if (!who) {
     return (

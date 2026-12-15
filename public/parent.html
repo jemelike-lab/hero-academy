@@ -34,6 +34,20 @@
   </div>
 </section>
 
+<!-- Parent PIN (1 Dec 2026): the server checks it on every call; this device remembers it. -->
+<section id="pinBlock" class="parent-gate" hidden>
+  <div class="parent-gate-card">
+    <h1>Hero Academy</h1>
+    <p class="parent-gate-msg">Enter the parent PIN.</p>
+    <form id="pinForm" class="parent-pin-form" autocomplete="on">
+      <input id="pinInput" class="parent-pin-input" type="password" inputmode="numeric" autocomplete="current-password" aria-label="Parent PIN">
+      <button type="submit" class="parent-gate-btn parent-pin-btn">Open</button>
+    </form>
+    <p id="pinMsg" class="parent-pin-msg" role="alert" hidden></p>
+    <p class="parent-gate-sub">This device remembers the PIN until it stops working.</p>
+  </div>
+</section>
+
 <!-- Main dashboard (only revealed if hash matches a known parent) -->
 <main id="dashBlock" class="parent-wrap" hidden>
 
